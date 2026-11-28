@@ -1,6 +1,5 @@
 # ENGINE
-add_library(Quiet_Engine STATIC
-        src/Scene/SceneHUDSelection.h)
+add_library(Quiet_Engine STATIC)
 
 target_sources(Quiet_Engine
     PRIVATE
@@ -57,11 +56,16 @@ target_sources(Quiet_Engine
         src/Scene/SceneAudioSettings.h
         src/Scene/SceneDocument.cpp
         src/Scene/SceneHierarchy.h
+        src/Scene/SceneHUDSelection.h
         src/Scene/ScenePhysicsSettings.h
         src/Scene/SceneRenderSettings.h
         src/Scene/SceneSerializer.cpp
         src/Scene/SceneSerializer.h
         src/Scene/Transform.h
+
+        # Navigation
+        src/Navigation/SceneNavigationGeometry.h
+        src/Navigation/SceneNavigationGeometry.cpp
 
         # Scripting
         src/Scripting/ScriptWorld.h

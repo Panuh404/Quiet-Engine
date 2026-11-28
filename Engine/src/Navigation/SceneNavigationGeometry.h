@@ -1,0 +1,38 @@
+#pragma once
+
+#include <span>
+#include <string>
+#include <vector>
+
+#include <glm/vec3.hpp>
+
+#include "Quiet/Assets/MeshData.h"
+#include "Quiet/Core/UUID.h"
+
+namespace Quiet::Project
+{
+    class ProjectContext;
+}
+
+namespace Quiet::Scene
+{
+    class Scene;
+}
+
+namespace Quiet::Navigation
+{
+    struct SceneNavigationGeometry
+    {
+        std::vector<glm::vec3> Positions;
+        std::vector<Assets::MeshIndex> Indices;
+    };
+
+    // Collects imported mesh geometry from explicit Actors in an editable Scene.
+    // Repeated Actor IDs are ignored. A failed collection leaves outGeometry unchanged.
+    [[nodiscard]] bool CollectSceneNavigationGeometry(
+        const Scene::Scene& scene,
+        const Project::ProjectContext& project,
+        std::span<const Core::UUID> actorIDs,
+        SceneNavigationGeometry& outGeometry,
+        std::string& outError);
+}
