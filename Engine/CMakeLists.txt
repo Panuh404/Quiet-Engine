@@ -66,6 +66,8 @@ target_sources(Quiet_Engine
         # Navigation
         src/Navigation/SceneNavigationGeometry.h
         src/Navigation/SceneNavigationGeometry.cpp
+        src/Navigation/NavigationBaker.h
+        src/Navigation/NavigationBaker.cpp
 
         # Scripting
         src/Scripting/ScriptWorld.h
@@ -417,6 +419,8 @@ target_link_libraries(Quiet_Engine
         sol2
         meshoptimizer
         libzstd_static
+        RecastNavigation::Recast
+        RecastNavigation::Detour
 )
 
 if (MSVC)

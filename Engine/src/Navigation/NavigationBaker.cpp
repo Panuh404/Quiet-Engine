@@ -1,0 +1,288 @@
+#include "Navigation/NavigationBaker.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <memory>
+
+#include <DetourAlloc.h>
+#include <DetourNavMesh.h>
+#include <DetourNavMeshBuilder.h>
+#include <Recast.h>
+
+namespace Quiet::Navigation
+{
+    bool BakeNavigationTile(
+        std::span<const glm::vec3> positions,
+        std::span<const Assets::MeshIndex> indices,
+        std::vector<unsigned char>& outTile,
+        std::string& outError)
+    {
+        const auto fail = [&](const char* message)
+        {
+            outError = message;
+            return false;
+        };
+
+        constexpr int maxInt = std::numeric_limits<int>::max();
+        if (positions.empty() || indices.empty() || indices.size() % 3 != 0)
+            return fail("Navigation bake requires indexed triangles.");
+
+        if (positions.size() > maxInt / 3 || indices.size() > maxInt)
+            return fail("Navigation geometry exceeds Recast's input index range.");
+
+        // Recast expects packed XYZ floats and signed integer indices.
+        std::vector<float> vertices;
+        vertices.reserve(3 * positions.size());
+        for (const glm::vec3& position : positions)
+        {
+            if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+            {
+                return fail("Navigation geometry contains a non-finite position.");
+            }
+
+            vertices.push_back(position.x);
+            vertices.push_back(position.y);
+            vertices.push_back(position.z);
+        }
+
+        constexpr float infinity = std::numeric_limits<float>::infinity();
+        float boundsMin[] = {infinity, infinity, infinity};
+        float boundsMax[] = {-infinity, -infinity, -infinity};
+
+        std::vector<int> triangles;
+        triangles.reserve(indices.size());
+        for (const Assets::MeshIndex index : indices)
+        {
+            if (index >= positions.size())
+                return fail("Navigation geometry contains an out-of-range vertex index.");
+
+            triangles.push_back(static_cast<int>(index));
+            const float* position = vertices.data() + 3 * static_cast<std::size_t>(index);
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                boundsMin[axis] = std::min(boundsMin[axis], position[axis]);
+                boundsMax[axis] = std::max(boundsMax[axis], position[axis]);
+            }
+        }
+
+        constexpr float agentHeight = 1.75f;
+        constexpr float agentRadius = 0.50f;
+        constexpr float agentClimb = 0.25f;
+        constexpr float cellSize = 0.25f;
+        constexpr float cellHeight = 0.125f;
+        constexpr int maxTileCoordinate = std::numeric_limits<unsigned short>::max();
+        constexpr std::int64_t maxGridCells = 4 * 1024 * 1024;
+
+        rcConfig config{};
+        config.cs = cellSize;
+        config.ch = cellHeight;
+        config.walkableSlopeAngle = 45.0f;
+        config.walkableHeight = static_cast<int>(std::ceil(agentHeight / cellHeight));
+        config.walkableClimb = static_cast<int>(std::floor(agentClimb / cellHeight));
+        config.walkableRadius = static_cast<int>(std::ceil(agentRadius / cellSize));
+        config.maxVertsPerPoly = DT_VERTS_PER_POLYGON;
+        config.maxSimplificationError = 0.5f;
+        config.detailSampleDist = 6.0f * cellSize;
+        config.detailSampleMaxError = cellHeight;
+
+        const int vertexCount = static_cast<int>(positions.size());
+        const int triangleCount = static_cast<int>(indices.size() / 3);
+        std::copy_n(boundsMin, 3, config.bmin);
+        std::copy_n(boundsMax, 3, config.bmax);
+
+        config.bmin[0] -= cellSize;
+        config.bmin[1] -= cellHeight;
+        config.bmin[2] -= cellSize;
+        config.bmax[0] += cellSize;
+        config.bmax[1] += agentHeight + 2.0f * cellHeight;
+        config.bmax[2] += cellSize;
+
+        const float widthCells = (config.bmax[0] - config.bmin[0]) / cellSize;
+        const float depthCells = (config.bmax[2] - config.bmin[2]) / cellSize;
+        const float heightCells = (config.bmax[1] - config.bmin[1]) / cellHeight;
+        if (!(widthCells >= 1.0f && widthCells < maxTileCoordinate &&
+              depthCells >= 1.0f && depthCells < maxTileCoordinate &&
+              heightCells >= config.walkableHeight && heightCells <= RC_SPAN_MAX_HEIGHT))
+        {
+            return fail("Navigation geometry exceeds the single-tile coordinate range.");
+        }
+
+        rcCalcGridSize(config.bmin, config.bmax, config.cs, &config.width, &config.height);
+        if (static_cast<std::int64_t>(config.width) * config.height > maxGridCells)
+            return fail("Navigation bake exceeds the single-tile grid limit.");
+
+        rcContext context(false);
+        std::unique_ptr<rcHeightfield, decltype(&rcFreeHeightField)> heightfield{rcAllocHeightfield(), rcFreeHeightField};
+        if (!heightfield || !rcCreateHeightfield(&context, *heightfield, config.width, config.height, config.bmin, config.bmax, config.cs, config.ch))
+        {
+            return fail("Recast could not create the navigation heightfield.");
+        }
+
+        std::vector<unsigned char> areas(triangleCount, RC_NULL_AREA);
+        rcMarkWalkableTriangles(&context, config.walkableSlopeAngle, vertices.data(), vertexCount, triangles.data(), triangleCount, areas.data());
+        if (!rcRasterizeTriangles(&context, vertices.data(), vertexCount, triangles.data(), areas.data(), triangleCount, *heightfield, config.walkableClimb))
+        {
+            return fail("Recast could not rasterize the navigation triangles.");
+        }
+
+        rcFilterLowHangingWalkableObstacles(&context, config.walkableClimb, *heightfield);
+        rcFilterLedgeSpans(&context, config.walkableHeight, config.walkableClimb, *heightfield);
+        rcFilterWalkableLowHeightSpans(&context, config.walkableHeight, *heightfield);
+
+        constexpr int maxCompactSpanOffset = (1 << 24) - 1;
+        int walkableSpanCount = 0;
+
+        const int columnCount = config.width * config.height;
+        for (int column = 0; column < columnCount; ++column)
+        {
+            int columnSpanCount = 0;
+            for (const rcSpan* span = heightfield->spans[column]; span; span = span->next)
+            {
+                if (span->area != RC_NULL_AREA)
+                    ++columnSpanCount;
+            }
+
+            if (columnSpanCount > RC_NOT_CONNECTED)
+                return fail("Navigation geometry exceeds Recast's walkable layers per column.");
+
+            walkableSpanCount += columnSpanCount;
+            if (walkableSpanCount > maxCompactSpanOffset)
+                return fail("Navigation geometry exceeds Recast's compact span offset range.");
+        }
+
+        if (walkableSpanCount == 0)
+            return fail("Navigation geometry has no walkable spans.");
+
+        std::unique_ptr<rcCompactHeightfield, decltype(&rcFreeCompactHeightfield)> compact{rcAllocCompactHeightfield(), rcFreeCompactHeightfield};
+        if (!compact || !rcBuildCompactHeightfield(&context, config.walkableHeight, config.walkableClimb, *heightfield, *compact))
+        {
+            return fail("Recast could not build the compact navigation heightfield.");
+        }
+        heightfield.reset();
+
+        if (!rcErodeWalkableArea(&context, config.walkableRadius, *compact))
+            return fail("Recast could not apply navigation agent clearance.");
+
+        // This single tile uses borderSize == 0, so every row is swept.
+        constexpr int leftDirection = 0;
+        const int sweepCapacity = std::max(compact->width, compact->height);
+        int possibleRegionCount = 0;
+
+        for (int z = 0; z < compact->height; ++z)
+        {
+            int rowSweepCount = 0;
+            for (int x = 0; x < compact->width; ++x)
+            {
+                const int column = x + z * compact->width;
+                const rcCompactCell& cell = compact->cells[column];
+                for (unsigned int i = cell.index; i < cell.index + cell.count; ++i)
+                {
+                    const unsigned char area = compact->areas[i];
+                    if (area == RC_NULL_AREA)
+                        continue;
+
+                    const int left = rcGetCon(compact->spans[i], leftDirection);
+                    if (x > 0 && left != RC_NOT_CONNECTED &&
+                        compact->areas[compact->cells[column - 1].index + left] == area)
+                    {
+                        continue;
+                    }
+
+                    ++rowSweepCount;
+                    if (rowSweepCount >= sweepCapacity)
+                        return fail("Navigation geometry exceeds Recast's monotone row sweep capacity.");
+
+                    ++possibleRegionCount;
+                    if (possibleRegionCount >= RC_BORDER_REG)
+                        return fail("Navigation geometry exceeds the single-tile region budget.");
+                }
+            }
+        }
+
+        if (!rcBuildRegionsMonotone(&context, *compact, config.borderSize, config.minRegionArea, config.mergeRegionArea))
+        {
+            return fail("Recast could not build the navigation regions.");
+        }
+
+        std::unique_ptr<rcContourSet, decltype(&rcFreeContourSet)> contours{rcAllocContourSet(), rcFreeContourSet};
+        if (!contours || !rcBuildContours(&context, *compact, config.maxSimplificationError, config.maxEdgeLen, *contours))
+        {
+            return fail("Recast could not build the navigation contours.");
+        }
+        if (contours->nconts == 0)
+            return fail("Navigation geometry has no contours after agent clearance.");
+
+        std::unique_ptr<rcPolyMesh, decltype(&rcFreePolyMesh)> polygons{rcAllocPolyMesh(), rcFreePolyMesh};
+        if (!polygons || !rcBuildPolyMesh(&context, *contours, config.maxVertsPerPoly, *polygons))
+        {
+            return fail("Recast could not build the navigation polygon mesh.");
+        }
+        contours.reset();
+        if (polygons->npolys == 0)
+            return fail("Navigation bake produced no polygons.");
+
+        if (polygons->npolys >= DT_EXT_LINK)
+            return fail("Navigation polygon count exceeds Detour's internal link range.");
+
+        std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePolyMeshDetail)> detail{rcAllocPolyMeshDetail(), rcFreePolyMeshDetail};
+        if (!detail || !rcBuildPolyMeshDetail(&context, *polygons, *compact, config.detailSampleDist, config.detailSampleMaxError, *detail))
+        {
+            return fail("Recast could not build the navigation height detail.");
+        }
+
+        constexpr auto maxDetailVertexOffset = std::numeric_limits<unsigned short>::max();
+        unsigned int extraDetailVertexCount = 0;
+
+        for (int i = 0; i < polygons->npolys; ++i)
+        {
+            const unsigned short* polygon = polygons->polys + i * 2 * polygons->nvp;
+            const auto baseVertexCount = static_cast<unsigned int>(std::find(polygon, polygon + polygons->nvp, RC_MESH_NULL_IDX) - polygon);
+            const unsigned int detailVertexCount = detail->meshes[i * 4 + 1];
+
+            if (detailVertexCount < baseVertexCount)
+                return fail("Recast height detail has fewer vertices than its polygon.");
+
+            extraDetailVertexCount += detailVertexCount - baseVertexCount;
+            if (extraDetailVertexCount > maxDetailVertexOffset)
+                return fail("Navigation height detail exceeds Detour's vertex offset range.");
+        }
+
+        std::fill_n(polygons->flags, polygons->npolys, 1);
+        std::fill_n(polygons->areas, polygons->npolys, 0);
+
+        dtNavMeshCreateParams params{};
+        params.verts = polygons->verts;
+        params.vertCount = polygons->nverts;
+        params.polys = polygons->polys;
+        params.polyFlags = polygons->flags;
+        params.polyAreas = polygons->areas;
+        params.polyCount = polygons->npolys;
+        params.nvp = polygons->nvp;
+        params.detailMeshes = detail->meshes;
+        params.detailVerts = detail->verts;
+        params.detailVertsCount = detail->nverts;
+        params.detailTris = detail->tris;
+        params.detailTriCount = detail->ntris;
+        params.walkableHeight = agentHeight;
+        params.walkableRadius = agentRadius;
+        params.walkableClimb = agentClimb;
+        params.cs = polygons->cs;
+        params.ch = polygons->ch;
+        std::copy_n(polygons->bmin, 3, params.bmin);
+        std::copy_n(polygons->bmax, 3, params.bmax);
+
+        unsigned char* rawTile = nullptr;
+        int tileSize = 0;
+        const bool created = dtCreateNavMeshData(&params, &rawTile, &tileSize);
+        std::unique_ptr<unsigned char, decltype(&dtFree)> tile{rawTile, dtFree};
+
+        if (!created || !tile || tileSize <= 0)
+            return fail("Detour could not create the navigation tile data.");
+
+        outTile.assign(tile.get(), tile.get() + tileSize);
+        outError.clear();
+        return true;
+    }
+}

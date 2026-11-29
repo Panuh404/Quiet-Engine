@@ -240,6 +240,23 @@ FetchContent_Declare(
         SOURCE_SUBDIR   build/cmake
 )
 
+block(SCOPE_FOR VARIABLES)
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
+    set(BUILD_SHARED_LIBS OFF)
+    set(RECASTNAVIGATION_DEMO OFF CACHE BOOL "" FORCE)
+    set(RECASTNAVIGATION_TESTS OFF CACHE BOOL "" FORCE)
+    set(RECASTNAVIGATION_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+    FetchContent_Declare(
+            recastnavigation
+            GIT_REPOSITORY https://github.com/recastnavigation/recastnavigation.git
+            GIT_TAG 6dc1667f580357e8a2154c28b7867bea7e8ad3a7
+            GIT_SUBMODULES ""
+            EXCLUDE_FROM_ALL
+    )
+    FetchContent_MakeAvailable(recastnavigation)
+endblock()
+
 # KTX-Software
 if(QUIET_BUILD_COOKER)
     set(KTX_FEATURE_TESTS OFF CACHE BOOL "" FORCE)
