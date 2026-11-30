@@ -16,7 +16,7 @@ namespace Quiet::Navigation
     bool BakeNavigationTile(
         std::span<const glm::vec3> positions,
         std::span<const Assets::MeshIndex> indices,
-        std::vector<unsigned char>& outTile,
+        BakedNavigationTile& outTile,
         std::string& outError)
     {
         const auto fail = [&](const char* message)
@@ -281,7 +281,7 @@ namespace Quiet::Navigation
         if (!created || !tile || tileSize <= 0)
             return fail("Detour could not create the navigation tile data.");
 
-        outTile.assign(tile.get(), tile.get() + tileSize);
+        outTile.m_Bytes.assign(tile.get(), tile.get() + tileSize);
         outError.clear();
         return true;
     }

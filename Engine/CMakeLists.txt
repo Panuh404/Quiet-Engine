@@ -64,10 +64,12 @@ target_sources(Quiet_Engine
         src/Scene/Transform.h
 
         # Navigation
-        src/Navigation/SceneNavigationGeometry.h
-        src/Navigation/SceneNavigationGeometry.cpp
-        src/Navigation/NavigationBaker.h
         src/Navigation/NavigationBaker.cpp
+        src/Navigation/NavigationBaker.h
+        src/Navigation/NavigationQuery.cpp
+        src/Navigation/NavigationQuery.h
+        src/Navigation/SceneNavigationGeometry.cpp
+        src/Navigation/SceneNavigationGeometry.h
 
         # Scripting
         src/Scripting/ScriptWorld.h

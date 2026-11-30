@@ -255,6 +255,7 @@ block(SCOPE_FOR VARIABLES)
             EXCLUDE_FROM_ALL
     )
     FetchContent_MakeAvailable(recastnavigation)
+    include("${CMAKE_CURRENT_LIST_DIR}/Engine/cmake/DetourNavMeshAllocation.cmake")
 endblock()
 
 # KTX-Software

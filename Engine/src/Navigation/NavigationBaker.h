@@ -10,11 +10,29 @@
 
 namespace Quiet::Navigation
 {
+    class BakedNavigationTile
+    {
+    public:
+        [[nodiscard]] std::span<const unsigned char> GetBytes() const
+        {
+            return m_Bytes;
+        }
+
+    private:
+        friend bool BakeNavigationTile(
+            std::span<const glm::vec3> positions,
+            std::span<const Assets::MeshIndex> indices,
+            BakedNavigationTile& outTile,
+            std::string& outError);
+
+        std::vector<unsigned char> m_Bytes;
+    };
+
     // Bakes one static tile from Y-up, world-space indexed triangles.
     // A failed bake leaves outTile unchanged.
     [[nodiscard]] bool BakeNavigationTile(
         std::span<const glm::vec3> positions,
         std::span<const Assets::MeshIndex> indices,
-        std::vector<unsigned char>& outTile,
+        BakedNavigationTile& outTile,
         std::string& outError);
 }
