@@ -9,8 +9,10 @@
 #include "Audio/AudioWorld.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scripting/ScriptWorld.h"
+#include "Navigation/NavigationQuery.h"
 #include "Scene/Camera/CameraPilotUtils.h"
 #include "Camera/CameraController.h"
+
 #include "Quiet/Core/Log.h"
 
 
@@ -155,6 +157,7 @@ namespace Quiet::Scene
     void Scene::Clear()
     {
         m_ScriptWorld.reset();
+        m_NavigationQuery.reset();
         m_AudioWorld.reset();
         m_PhysicsWorld.reset();
         m_PhysicsContactEvents.clear();
@@ -705,7 +708,8 @@ namespace Quiet::Scene
                              Physics::PhysicsSubsystem& physicsSubsystem,
                              Audio::AudioSubsystem& audioSubsystem,
                              const Project::ProjectContext& projectContext,
-                             const Input::Input& input)
+                             const Input::Input& input,
+                             const Navigation::BakedNavigationTile* navigationTile)
     {
         if (mode == RuntimeMode::None)
         {
@@ -724,6 +728,19 @@ namespace Quiet::Scene
         m_PhysicsWorld = std::make_unique<Physics::PhysicsWorld>(physicsSubsystem, m_PhysicsSettings.Gravity);
         m_PhysicsWorld->BuildBodies(m_Registry);
 
+        // Navigation
+        std::unique_ptr<Navigation::NavigationQuery> navigationQuery;
+        if (navigationTile)
+        {
+            navigationQuery = std::make_unique<Navigation::NavigationQuery>();
+            std::string error;
+            if (!navigationQuery->LoadBakedTile(*navigationTile, error))
+            {
+                QUIET_CORE_WARN("Scene navigation setup failed: {}", error);
+                navigationQuery.reset();
+            }
+        }
+
         // Audio
         m_AudioWorld = std::make_unique<Audio::AudioWorld>(audioSubsystem);
         m_AudioWorld->ApplyMixSettings(m_AudioSettings);
@@ -740,6 +757,7 @@ namespace Quiet::Scene
         m_PendingRuntimeActorCreations.clear();
         m_PendingRuntimeActorDestructions.clear();
         m_RuntimeMode = mode;
+        m_NavigationQuery = std::move(navigationQuery);
         OnRuntimeBegin(mode);
 
         m_ScriptWorld->BuildInstances();
@@ -755,6 +773,7 @@ namespace Quiet::Scene
         OnRuntimeEnd(previousMode);
 
         m_ScriptWorld.reset();
+        m_NavigationQuery.reset();
         m_AudioWorld.reset();
         m_PhysicsWorld.reset();
 
@@ -1030,6 +1049,14 @@ namespace Quiet::Scene
             if (listener && listener->Primary) return &actor;
         }
         return nullptr;
+    }
+
+    Navigation::NavigationPathResult Scene::FindNavigationPath(const glm::vec3 &start, const glm::vec3 &goal, const glm::vec3 &searchHalfExtents)
+    {
+        if (!IsRuntimeActive() || !m_NavigationQuery)
+            return {Navigation::NavigationPathStatus::Unavailable, {}};
+
+        return m_NavigationQuery->FindPath(start, goal, searchHalfExtents);
     }
 
     Actor* Scene::FindPrimaryAudioListenerActor()

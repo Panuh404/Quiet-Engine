@@ -45,6 +45,13 @@ namespace Quiet::Scripting
     class ScriptWorld;
 }
 
+namespace Quiet::Navigation
+{
+    class BakedNavigationTile;
+    class NavigationQuery;
+    struct NavigationPathResult;
+}
+
 namespace Quiet::Scene
 {
     /**
@@ -174,6 +181,7 @@ namespace Quiet::Scene
          * @param audioSubsystem Application-owned audio backend resources.
          * @param projectContext Project context borrowed by ScriptWorld.
          * @param input Input object borrowed by ScriptWorld.
+         * @param navigationTile Optional baked tile copied during startup.
          * @pre Supplied dependencies remain alive while runtime worlds use them.
          * @note Ends an existing active runtime before starting the requested mode.
          * @note Native worlds are constructed before script instances begin.
@@ -183,7 +191,8 @@ namespace Quiet::Scene
                           Physics::PhysicsSubsystem& physicsSubsystem,
                           Audio::AudioSubsystem& audioSubsystem,
                           const Project::ProjectContext& projectContext,
-                          const Input::Input& input);
+                          const Input::Input& input,
+                          const Navigation::BakedNavigationTile* navigationTile = nullptr);
 
         /**
          * @brief Ends active runtime while retaining Scene component data.
@@ -293,6 +302,8 @@ namespace Quiet::Scene
         [[nodiscard]] Actor* FindPrimaryAudioListenerActor();
         [[nodiscard]] const Actor* FindPrimaryAudioListenerActor() const;
 
+        [[nodiscard]] Navigation::NavigationPathResult FindNavigationPath(const glm::vec3& start, const glm::vec3& goal, const glm::vec3& searchHalfExtents);
+
         [[nodiscard]] const DirectionalLightComponent* FindActiveDirectionalLight() const;
 
     private:
@@ -328,6 +339,7 @@ namespace Quiet::Scene
 
         std::unique_ptr<Physics::PhysicsWorld> m_PhysicsWorld;
         std::unique_ptr<Audio::AudioWorld> m_AudioWorld;
+        std::unique_ptr<Navigation::NavigationQuery> m_NavigationQuery;
         std::unique_ptr<Scripting::ScriptWorld> m_ScriptWorld;
 
         struct RuntimeActorCreationRequest
