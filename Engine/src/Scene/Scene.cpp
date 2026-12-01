@@ -79,6 +79,9 @@ namespace Quiet::Scene
             if (const auto* component = source.TryGetComponent<BoxColliderComponent>())
                 target.AddComponent<BoxColliderComponent>(*component);
 
+            if (const auto* component = source.TryGetComponent<NavigationBoundsComponent>())
+                target.AddComponent<NavigationBoundsComponent>(*component);
+
             if (const auto* component = source.TryGetComponent<SphereColliderComponent>())
                 target.AddComponent<SphereColliderComponent>(*component);
 
@@ -117,8 +120,8 @@ namespace Quiet::Scene
         Actor* duplicate = TryDuplicateActor(sourceID);
         if (!duplicate)
         {
-            QUIET_CORE_ERROR("Failed to duplicate actor. Actor not found.");
-            throw std::runtime_error("Scene::DuplicateActor failed. Source actor not found.");
+            QUIET_CORE_ERROR("Failed to duplicate actor.");
+            throw std::runtime_error("Scene::DuplicateActor failed.");
         }
 
         return *duplicate;
@@ -626,6 +629,12 @@ namespace Quiet::Scene
 
         const std::string duplicateName = source->GetName().empty() ? "Actor Copy" : source->GetName() + " Copy";
 
+        if (source->HasComponent<NavigationBoundsComponent>())
+        {
+            QUIET_CORE_WARN("A Scene can contain only one Navigation Bounds Volume.");
+            return nullptr;
+        }
+
         const TransformComponent transform = source->GetComponent<TransformComponent>();
         std::optional<StaticMeshComponent> staticMesh;
         std::optional<MaterialComponent> material;
@@ -838,7 +847,10 @@ namespace Quiet::Scene
 
     Core::UUID Scene::RequestRuntimeActorDuplicate(const Core::UUID sourceActorID)
     {
-        if (!IsRuntimeActive() || !sourceActorID.IsValid() || !FindActorByID(sourceActorID)) return {};
+        if (!IsRuntimeActive() || !sourceActorID.IsValid()) return {};
+        const Actor* source = FindActorByID(sourceActorID);
+        if (!source || source->HasComponent<NavigationBoundsComponent>()) return {};
+
         Core::UUID duplicateID{};
 
         do

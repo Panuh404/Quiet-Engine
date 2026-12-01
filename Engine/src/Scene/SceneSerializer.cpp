@@ -473,6 +473,14 @@ namespace Quiet::Scene
                 { "scale", SerializeVec3(transform.WorldTransform.Scale) }
             };
 
+            if (const auto* bounds = actor.TryGetComponent<NavigationBoundsComponent>())
+            {
+                actorJson["navigation_bounds"] =
+                {
+                    { "size", SerializeVec3(bounds->Size) }
+                };
+            }
+
             if (const auto* text = actor.TryGetComponent<TextComponent>())
             {
                 actorJson["text"] =
@@ -883,10 +891,35 @@ namespace Quiet::Scene
             return false;
         }
 
+        std::optional<NavigationBoundsComponent> navigationBounds;
         std::optional<SceneHUDSelection> hudSelection;
         try
         {
-            ValidateSceneAssetReferences(root.at("actors"));
+            const auto& actors = root.at("actors");
+            ValidateSceneAssetReferences(actors);
+
+            for (const auto& actorJson : actors)
+            {
+                const auto bounds = actorJson.find("navigation_bounds");
+                if (bounds == actorJson.end()) continue;
+
+                if (navigationBounds)
+                    throw std::runtime_error("A Scene can contain only one Navigation Bounds Volume.");
+
+                if (!bounds->is_object())
+                    throw std::runtime_error("Scene 'navigation_bounds' must be an object.");
+
+                const auto& size = bounds->at("size");
+                if (!size.is_array() || size.size() != 3)
+                    throw std::runtime_error("Navigation Bounds size must contain three dimensions.");
+
+                const glm::vec3 dimensions = DeserializeVec3(size);
+                if (!NavigationBoundsComponent::IsValidSize(dimensions))
+                    throw std::runtime_error("Navigation Bounds dimensions must be finite and positive.");
+
+                navigationBounds = NavigationBoundsComponent{ dimensions };
+            }
+
             if (const auto hud = root.find("hud"); hud != root.end())
             {
                 if (!hud->is_object())
@@ -900,7 +933,7 @@ namespace Quiet::Scene
         }
         catch (const std::exception& error)
         {
-            QUIET_CORE_ERROR("Invalid asset references in scene '{}': {}", path.string(), error.what());
+            QUIET_CORE_ERROR("Invalid scene data in '{}': {}", path.string(), error.what());
             return false;
         }
 
@@ -959,6 +992,9 @@ namespace Quiet::Scene
             transform.WorldTransform.Position = DeserializeVec3(transformJson.at("position"));
             transform.WorldTransform.RotationDegrees = DeserializeVec3(transformJson.at("rotation"));
             transform.WorldTransform.Scale = DeserializeVec3(transformJson.at("scale"));
+
+            if (navigationBounds && actorJson.contains("navigation_bounds"))
+                actor.AddComponent<NavigationBoundsComponent>(*navigationBounds);
 
             if (actorJson.contains("ui_rect"))
             {

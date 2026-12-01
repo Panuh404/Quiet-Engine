@@ -1,5 +1,7 @@
 #include "Renderer/UI/Inspector/ImGuiInspectorPanel.h"
 
+#include <limits>
+
 #include <imgui.h>
 
 #include "Renderer/UI/ImGuiTheme.h"
@@ -72,6 +74,26 @@ namespace Quiet::Renderer::UI::Inspector
 
         DrawActorDetailsSection(context, state, actor, tracked);
         ImGui::Spacing();
+
+        if (const auto* bounds = actor.TryGetComponent<Scene::NavigationBoundsComponent>())
+        {
+            DrawSectionTitle("Navigation Bounds");
+            glm::vec3 size = bounds->Size;
+
+            BeginInspectorPropertyRow("Size");
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+            const bool changed = ImGui::DragFloat3(
+                "##NavigationBoundsSize", &size.x, 0.1f, 0.001f,
+                std::numeric_limits<float>::max(), "%.3f", ImGuiSliderFlags_AlwaysClamp);
+
+            tracked.Begin();
+            if (changed)
+                context.Commands.SetNavigationBoundsSize(context.Scene, actor.GetID(), size);
+            tracked.End();
+
+            DrawInspectorHint("X, Y, Z in world units. Move the Actor to reposition the box.");
+            ImGui::Spacing();
+        }
 
         DrawSectionTitle("Components");
         DrawAddComponentMenu(context, actor);

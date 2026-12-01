@@ -24,6 +24,7 @@
 #include "Scene/Components/ScriptComponent.h"
 #include "Scene/Components/TextComponent.h"
 #include "Scene/Components/UIRectComponent.h"
+#include "Scene/Components/NavigationBoundsComponent.h"
 
 namespace Quiet::Scene
 {

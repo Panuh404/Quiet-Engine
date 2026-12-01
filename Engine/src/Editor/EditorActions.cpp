@@ -21,25 +21,20 @@ namespace Quiet::Editor
     {
         switch (actionID)
         {
-            case EditorActionID::NewScene:          return "New Scene";
-            case EditorActionID::SaveScene:         return "Save Scene";
-            case EditorActionID::LoadScene:         return "Load Scene";
-            case EditorActionID::Undo:              return "Undo";
-            case EditorActionID::Redo:              return "Redo";
-            case EditorActionID::CreateEmptyActor:  return "Create Empty Actor";
-            case EditorActionID::DuplicateSelected: return "Duplicate Selected";
-            case EditorActionID::DeleteSelected:    return "Delete Selected";
-            case EditorActionID::FocusSelected:     return "Focus Selected";
+            case EditorActionID::NewScene:                      return "New Scene";
+            case EditorActionID::SaveScene:                     return "Save Scene";
+            case EditorActionID::LoadScene:                     return "Load Scene";
+            case EditorActionID::Undo:                          return "Undo";
+            case EditorActionID::Redo:                          return "Redo";
 
-            case EditorActionID::ToggleSimulate:
-                return (m_State.Scene.Mode == SceneMode::Simulate)
-                    ? "Stop Simulate"
-                    : "Simulate";
+            case EditorActionID::CreateEmptyActor:              return "Create Empty Actor";
+            case EditorActionID::CreateNavigationBoundsVolume:  return "Add Navigation Bounds Volume";
+            case EditorActionID::DuplicateSelected:             return "Duplicate Selected";
+            case EditorActionID::DeleteSelected:                return "Delete Selected";
+            case EditorActionID::FocusSelected:                 return "Focus Selected";
 
-            case EditorActionID::TogglePlay:
-                return (m_State.Scene.Mode == SceneMode::Play)
-                    ? "Stop Play"
-                    : "Play";
+            case EditorActionID::ToggleSimulate:    return (m_State.Scene.Mode == SceneMode::Simulate) ? "Stop Simulate" : "Simulate";
+            case EditorActionID::TogglePlay:        return (m_State.Scene.Mode == SceneMode::Play) ? "Stop Play" : "Play";
 
             default:
                 return "Action";
@@ -55,10 +50,12 @@ namespace Quiet::Editor
             case EditorActionID::LoadScene:         return "Ctrl+O";
             case EditorActionID::Undo:              return "Ctrl+Z";
             case EditorActionID::Redo:              return "Ctrl+Y / Ctrl+Shift+Z";
+
             case EditorActionID::CreateEmptyActor:  return "";
             case EditorActionID::DuplicateSelected: return "Ctrl+D";
             case EditorActionID::DeleteSelected:    return "Delete";
             case EditorActionID::FocusSelected:     return "F";
+
             case EditorActionID::ToggleSimulate:    return "F6";
             case EditorActionID::TogglePlay:        return "F5";
             default:                                return "";
@@ -78,6 +75,7 @@ namespace Quiet::Editor
             case EditorActionID::SaveScene:
             case EditorActionID::LoadScene:
             case EditorActionID::CreateEmptyActor:
+            case EditorActionID::CreateNavigationBoundsVolume:
                 return isEditMode;
 
             case EditorActionID::Undo:
@@ -132,6 +130,10 @@ namespace Quiet::Editor
 
             case EditorActionID::CreateEmptyActor:
                 m_Commands.CreateEmptyActor(m_Scene, "Actor");
+                break;
+
+            case EditorActionID::CreateNavigationBoundsVolume:
+                m_Commands.CreateNavigationBoundsVolume(m_Scene);
                 break;
 
             case EditorActionID::DuplicateSelected:

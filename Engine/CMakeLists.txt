@@ -109,6 +109,7 @@ target_sources(Quiet_Engine
         src/Scene/Components/TransformComponent.h
         src/Scene/Components/RigidBodyComponent.h
         src/Scene/Components/BoxColliderComponent.h
+        src/Scene/Components/NavigationBoundsComponent.h
         src/Scene/Components/SphereColliderComponent.h
         src/Scene/Components/UIRectComponent.h
 

@@ -48,6 +48,7 @@ namespace Quiet::Editor
             std::optional<Scene::AudioListenerComponent> AudioListener;
             std::optional<Scene::ScriptComponent> Script;
             std::optional<Scene::RigidBodyComponent> RigidBody;
+            std::optional<Scene::NavigationBoundsComponent> NavigationBounds;
             std::optional<Scene::BoxColliderComponent> BoxCollider;
             std::optional<Scene::SphereColliderComponent> SphereCollider;
             std::optional<Scene::CapsuleColliderComponent> CapsuleCollider;

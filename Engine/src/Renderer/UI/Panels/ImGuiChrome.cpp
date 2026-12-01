@@ -180,6 +180,7 @@ namespace Quiet::Renderer::UI
         if (EditorBeginMenu("Scene"))
         {
             DrawMenuAction(editorActions, Editor::EditorActionID::CreateEmptyActor);
+            DrawMenuAction(editorActions, Editor::EditorActionID::CreateNavigationBoundsVolume);
             DrawMenuAction(editorActions, Editor::EditorActionID::FocusSelected);
             ImGui::Separator();
             DrawMenuAction(editorActions, Editor::EditorActionID::ToggleSimulate);

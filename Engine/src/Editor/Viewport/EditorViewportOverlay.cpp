@@ -484,6 +484,24 @@ namespace Quiet::Editor
                                           ImDrawList* drawList)
     {
         const Scene::TransformComponent& transform = actor.GetComponent<Scene::TransformComponent>();
+        if (const auto* bounds = actor.TryGetComponent<Scene::NavigationBoundsComponent>())
+        {
+            const glm::vec3 center = transform.WorldTransform.Position;
+            const glm::vec3 halfSize = bounds->Size * 0.5f;
+            const auto corners = Math::BuildAABBCorners(center - halfSize, center + halfSize);
+
+            constexpr std::array<std::array<std::size_t, 2>, 12> edges =
+            {{
+                {{0, 1}}, {{0, 2}}, {{1, 3}}, {{2, 3}},
+                {{4, 5}}, {{4, 6}}, {{5, 7}}, {{6, 7}},
+                {{0, 4}}, {{1, 5}}, {{2, 6}}, {{3, 7}}
+            }};
+
+            for (const auto& edge : edges)
+            {
+                DrawProjectedLine(drawList, cameraData, viewportState, corners[edge[0]], corners[edge[1]], IM_COL32(240, 195, 82, 230), 1.5f);
+            }
+        }
         const std::string& actorName = actor.GetName();
 
         ImVec2 actorScreenPosition{};

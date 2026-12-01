@@ -12,6 +12,7 @@ namespace Quiet::Editor
         Redo,
 
         CreateEmptyActor,
+        CreateNavigationBoundsVolume,
         DuplicateSelected,
         DeleteSelected,
         FocusSelected,

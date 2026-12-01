@@ -220,6 +220,13 @@ namespace
             lhs->AllowSleeping == rhs->AllowSleeping;
     }
 
+    bool AreNavigationBoundsEqual(const std::optional<Quiet::Scene::NavigationBoundsComponent>& lhs,
+                                  const std::optional<Quiet::Scene::NavigationBoundsComponent>& rhs)
+    {
+        if (lhs.has_value() != rhs.has_value()) return false;
+        return !lhs || AreVec3Equal(lhs->Size, rhs->Size);
+    }
+
     bool AreBoxCollidersEqual(const std::optional<Quiet::Scene::BoxColliderComponent>& lhs,
                               const std::optional<Quiet::Scene::BoxColliderComponent>& rhs)
     {
@@ -334,6 +341,7 @@ namespace
             AreAudioListenersEqual(lhs.AudioListener, rhs.AudioListener) &&
             AreScriptsEqual(lhs.Script, rhs.Script) &&
             AreRigidBodiesEqual(lhs.RigidBody, rhs.RigidBody) &&
+            AreNavigationBoundsEqual(lhs.NavigationBounds, rhs.NavigationBounds) &&
             AreBoxCollidersEqual(lhs.BoxCollider, rhs.BoxCollider) &&
             AreSphereCollidersEqual(lhs.SphereCollider, rhs.SphereCollider) &&
             AreCapsuleCollidersEqual(lhs.CapsuleCollider, rhs.CapsuleCollider) &&
@@ -486,6 +494,9 @@ namespace Quiet::Editor
             if (const auto* rigidBody = actor.TryGetComponent<Scene::RigidBodyComponent>())
                 actorSnapshot.RigidBody = *rigidBody;
 
+            if (const auto* bounds = actor.TryGetComponent<Scene::NavigationBoundsComponent>())
+                actorSnapshot.NavigationBounds = *bounds;
+
             if (const auto* boxCollider = actor.TryGetComponent<Scene::BoxColliderComponent>())
                 actorSnapshot.BoxCollider = *boxCollider;
 
@@ -555,6 +566,9 @@ namespace Quiet::Editor
 
             if (actorSnapshot.RigidBody)
                 actor.AddComponent<Scene::RigidBodyComponent>(*actorSnapshot.RigidBody);
+
+            if (actorSnapshot.NavigationBounds)
+                actor.AddComponent<Scene::NavigationBoundsComponent>(*actorSnapshot.NavigationBounds);
 
             if (actorSnapshot.BoxCollider)
                 actor.AddComponent<Scene::BoxColliderComponent>(*actorSnapshot.BoxCollider);

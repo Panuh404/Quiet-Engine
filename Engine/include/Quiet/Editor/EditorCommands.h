@@ -162,6 +162,8 @@ namespace Quiet::Editor
     #pragma region Actors
 
         bool CreateEmptyActor(Scene::Scene& scene, const std::string& name = "Actor");
+        bool CreateNavigationBoundsVolume(Scene::Scene& scene);
+        bool SetNavigationBoundsSize(Scene::Scene& scene, Core::UUID actorID, const glm::vec3& size);
         bool DuplicateActor(Scene::Scene& scene, Core::UUID actorID);
         bool DeleteActor(Scene::Scene& scene, Core::UUID actorID);
         bool RenameActor(Scene::Scene& scene, Core::UUID actorID, const std::string& newName);

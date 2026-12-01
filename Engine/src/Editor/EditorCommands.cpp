@@ -304,6 +304,43 @@ namespace Quiet::Editor
         });
     }
 
+    bool EditorCommands::CreateNavigationBoundsVolume(Scene::Scene& scene)
+    {
+        return ApplyImmediateMutation(m_EditorController, scene, [&]()
+        {
+            const bool hasBoundsVolume = std::ranges::any_of(scene.GetActors(), [](const Scene::Actor& actor)
+            {
+                return actor.HasComponent<Scene::NavigationBoundsComponent>();
+            });
+
+            if (hasBoundsVolume)
+            {
+                QUIET_CORE_WARN("A Scene can contain only one Navigation Bounds Volume.");
+                return false;
+            }
+
+            auto& actor = scene.CreateActor("Navigation Bounds Volume");
+            actor.AddComponent<Scene::NavigationBoundsComponent>();
+            m_EditorController.GetState().Selection.SelectActor(actor.GetID());
+            return true;
+        });
+    }
+
+    bool EditorCommands::SetNavigationBoundsSize(Scene::Scene& scene, Core::UUID actorID, const glm::vec3& size)
+    {
+        if (!CanEditScene() || !Scene::NavigationBoundsComponent::IsValidSize(size))
+            return false;
+
+        auto* actor = scene.FindActorByID(actorID);
+        if (!actor) return false;
+
+        auto* bounds = actor->TryGetComponent<Scene::NavigationBoundsComponent>();
+        if (!bounds) return false;
+
+        bounds->Size = size;
+        return true;
+    }
+
     bool EditorCommands::DuplicateSelectedActor(Scene::Scene& scene)
     {
         const auto& selection = m_EditorController.GetState().Selection;
