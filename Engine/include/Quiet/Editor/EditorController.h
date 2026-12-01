@@ -3,6 +3,10 @@
 #include <filesystem>
 #include <string>
 #include <unordered_map>
+#include <memory>
+#include <span>
+
+#include <glm/vec3.hpp>
 
 #include "EditorSceneHistory.h"
 #include "EditorState.h"
@@ -40,8 +44,8 @@ namespace Quiet::Editor
     class EditorController
     {
     public:
-        EditorController() = default;
-        ~EditorController() = default;
+        EditorController();
+        ~EditorController();
 
         [[nodiscard]] EditorState& GetState() { return m_State; }
         [[nodiscard]] const EditorState& GetState() const { return m_State; }
@@ -75,11 +79,18 @@ namespace Quiet::Editor
                                      const Renderer::Vulkan::VulkanRenderer& renderer,
                                      bool mouseCaptureEnabled);
 
+        void BuildNavigation(const Scene::Scene& scene, const Project::ProjectContext& project);
+        void InvalidateNavigationBuild();
+
         void DrawViewportDebugIcons(const Scene::Scene& scene,
                                     const Scene::FreeCamera& camera,
                                     const Renderer::Vulkan::VulkanRenderer& renderer) const;
 
     private:
+        [[nodiscard]] std::span<const glm::vec3> GetNavigationPreview() const;
+        struct NavigationBuild;
+        std::unique_ptr<NavigationBuild> m_NavigationBuild;
+
         EditorState m_State{};
         EditorSceneHistory m_History{};
         bool m_WasUsingGizmo = false;

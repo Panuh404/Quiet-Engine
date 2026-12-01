@@ -92,6 +92,8 @@ namespace Quiet::Editor
          */
         bool EndMutation(const Scene::Scene& scene, EditorState& state);
 
+        [[nodiscard]] bool HasPendingMutation() const { return m_PendingSnapshot.has_value(); }
+
         /**
          * @brief Restores the newest undo snapshot in Edit mode.
          * @return False outside Edit mode or when undo history is empty.

@@ -181,6 +181,7 @@ namespace Quiet::Renderer::UI
         {
             DrawMenuAction(editorActions, Editor::EditorActionID::CreateEmptyActor);
             DrawMenuAction(editorActions, Editor::EditorActionID::CreateNavigationBoundsVolume);
+            DrawMenuAction(editorActions, Editor::EditorActionID::BuildNavigation);
             DrawMenuAction(editorActions, Editor::EditorActionID::FocusSelected);
             ImGui::Separator();
             DrawMenuAction(editorActions, Editor::EditorActionID::ToggleSimulate);

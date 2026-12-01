@@ -48,6 +48,7 @@ namespace Quiet::Editor
     {
         FocusSelected,
         NewScene, SaveScene, LoadScene,
+        BuildNavigation,
         EnterSimulate, StopSimulate,
         EnterPlay, StopPlay,
         Undo, Redo,
@@ -199,6 +200,7 @@ namespace Quiet::Editor
         bool ShowGrid = true;
         bool ShowDebugIcons = true;
         bool ShowPhysicsColliders = false;
+        bool ShowNavigationMesh = true;
         bool ShowSelectionFeedback = true;
         bool ShowHoverFeedback = true;
         bool ShowNavigationHints = true;

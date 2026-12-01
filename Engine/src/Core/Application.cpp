@@ -899,6 +899,10 @@ namespace Quiet::Core
                     m_EditorSceneWorkflow->LoadScene();
                     break;
 
+                case Editor::EditorRequestType::BuildNavigation:
+                    m_EditorController->BuildNavigation(*m_Scene, m_ProjectContext);
+                    break;
+
                 case Editor::EditorRequestType::EnterSimulate:
                     m_EditorRuntimeController->EnterSimulateMode();
                     break;
@@ -1030,6 +1034,7 @@ namespace Quiet::Core
                         break;
                     }
 
+                    m_EditorController->InvalidateNavigationBuild();
                     m_Renderer->WaitIdle();
                     Renderer::UI::ClearTexturePreviewCache(true);
                     m_Renderer->GetStaticMeshMaterialResources().ClearTextureDescriptorCache();
@@ -1078,6 +1083,7 @@ namespace Quiet::Core
                         break;
                     }
 
+                    m_EditorController->InvalidateNavigationBuild();
                     m_Renderer->WaitIdle();
                     Renderer::UI::ClearTexturePreviewCache(true);
                     m_Renderer->GetStaticMeshMaterialResources().ClearTextureDescriptorCache();

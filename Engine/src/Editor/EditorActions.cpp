@@ -29,6 +29,7 @@ namespace Quiet::Editor
 
             case EditorActionID::CreateEmptyActor:              return "Create Empty Actor";
             case EditorActionID::CreateNavigationBoundsVolume:  return "Add Navigation Bounds Volume";
+            case EditorActionID::BuildNavigation:               return "Build Navigation";
             case EditorActionID::DuplicateSelected:             return "Duplicate Selected";
             case EditorActionID::DeleteSelected:                return "Delete Selected";
             case EditorActionID::FocusSelected:                 return "Focus Selected";
@@ -76,6 +77,7 @@ namespace Quiet::Editor
             case EditorActionID::LoadScene:
             case EditorActionID::CreateEmptyActor:
             case EditorActionID::CreateNavigationBoundsVolume:
+            case EditorActionID::BuildNavigation:
                 return isEditMode;
 
             case EditorActionID::Undo:
@@ -134,6 +136,10 @@ namespace Quiet::Editor
 
             case EditorActionID::CreateNavigationBoundsVolume:
                 m_Commands.CreateNavigationBoundsVolume(m_Scene);
+                break;
+
+            case EditorActionID::BuildNavigation:
+                m_State.QueueRequest(EditorRequestType::BuildNavigation);
                 break;
 
             case EditorActionID::DuplicateSelected:

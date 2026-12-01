@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <string>
+#include <utility>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -285,11 +286,12 @@ namespace
         ImGui::Checkbox("Grid", &editorState.Viewport.ShowGrid);
         ImGui::Checkbox("Editor Icons", &editorState.Viewport.ShowDebugIcons);
         ImGui::Checkbox("Physics Colliders", &editorState.Viewport.ShowPhysicsColliders);
-
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
         {
             ImGui::SetTooltip("Show Box, Sphere and Capsule collision geometry.");
         }
+
+        ImGui::Checkbox("Navigation Mesh", &editorState.Viewport.ShowNavigationMesh);
 
         ImGui::Checkbox("Selection Feedback", &editorState.Viewport.ShowSelectionFeedback);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -308,6 +310,7 @@ namespace
             editorState.Viewport.ShowGrid = true;
             editorState.Viewport.ShowDebugIcons = true;
             editorState.Viewport.ShowPhysicsColliders = false;
+            editorState.Viewport.ShowNavigationMesh = true;
             editorState.Viewport.ShowSelectionFeedback = true;
             editorState.Viewport.ShowHoverFeedback = true;
             editorState.Viewport.ShowNavigationHints = true;

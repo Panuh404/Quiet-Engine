@@ -1,6 +1,7 @@
 #include "Quiet/Editor/EditorController.h"
 
 #include <optional>
+#include <utility>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -205,6 +206,27 @@ namespace Quiet::Editor
         );
 
         drawList->PushClipRect(viewportMin, viewportMax, true);
+
+        const auto preview = GetNavigationPreview();
+        for (std::size_t i = 0; i + 2 < preview.size(); i += 3)
+        {
+            ImVec2 points[3]{};
+            if (!ProjectWorldToViewport(preview[i], cameraData, m_State.Viewport, points[0]) ||
+                !ProjectWorldToViewport(preview[i + 1], cameraData, m_State.Viewport, points[1]) ||
+                !ProjectWorldToViewport(preview[i + 2], cameraData, m_State.Viewport, points[2]))
+            {
+                continue;
+            }
+
+            const float area =
+                (points[1].x - points[0].x) * (points[2].y - points[0].y) -
+                (points[1].y - points[0].y) * (points[2].x - points[0].x);
+            if (area == 0.0f) continue;
+            if (area < 0.0f) std::swap(points[1], points[2]);
+
+            drawList->AddTriangleFilled(points[0], points[1], points[2], IM_COL32(64, 205, 111, 100));
+        }
+
         const auto selectedActorID = m_State.Selection.GetPrimaryActorID();
 
         if (m_State.Viewport.ShowPhysicsColliders)

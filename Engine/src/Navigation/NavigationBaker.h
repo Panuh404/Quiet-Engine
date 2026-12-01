@@ -49,4 +49,10 @@ namespace Quiet::Navigation
         const Math::AABB& bounds,
         BakedNavigationTile& outTile,
         std::string& outError);
+
+    // Each consecutive group of three vertices is a world-space surface triangle.
+    [[nodiscard]] bool ExtractNavigationSurfaceTriangles(
+        const BakedNavigationTile& tile,
+        std::vector<glm::vec3>& outVertices,
+        std::string& outError);
 }

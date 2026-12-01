@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <utility>
 
 #include <DetourAlloc.h>
 #include <DetourNavMesh.h>
@@ -405,5 +406,62 @@ namespace Quiet::Navigation
             return fail("No navigation triangles intersect the bounds volume.");
 
         return BakeNavigationTile(clippedPositions, clippedIndices, outTile, outError);
+    }
+
+    bool ExtractNavigationSurfaceTriangles(
+        const BakedNavigationTile& tile,
+        std::vector<glm::vec3>& outVertices,
+        std::string& outError)
+    {
+        const auto bytes = tile.GetBytes();
+        if (bytes.empty())
+        {
+            outError = "Cannot preview an empty navigation tile.";
+            return false;
+        }
+
+        // Detour modifies and borrows this copy. The navmesh is destroyed first.
+        std::vector<unsigned char> scratch(bytes.begin(), bytes.end());
+        dtNavMesh navMesh;
+        const dtStatus status = navMesh.init(scratch.data(), static_cast<int>(scratch.size()), 0);
+        if (dtStatusFailed(status) || !dtStatusSucceed(status))
+        {
+            outError = "Detour could not initialize the preview tile.";
+            return false;
+        }
+
+        const dtNavMesh& readOnlyMesh = navMesh;
+        const dtMeshTile* meshTile = readOnlyMesh.getTile(0);
+        if (!meshTile || !meshTile->header || meshTile->header->detailTriCount <= 0)
+        {
+            outError = "The navigation tile has no preview triangles.";
+            return false;
+        }
+
+        std::vector<glm::vec3> vertices;
+        vertices.reserve(static_cast<std::size_t>(meshTile->header->detailTriCount) * 3);
+
+        for (int polygonIndex = 0; polygonIndex < meshTile->header->detailMeshCount; ++polygonIndex)
+        {
+            const dtPoly& polygon = meshTile->polys[polygonIndex];
+            const dtPolyDetail& detail = meshTile->detailMeshes[polygonIndex];
+
+            for (unsigned int i = 0; i < detail.triCount; ++i)
+            {
+                const auto* triangle = meshTile->detailTris + (detail.triBase + i) * 4;
+                for (int corner = 0; corner < 3; ++corner)
+                {
+                    const unsigned int index = triangle[corner];
+                    const float* vertex = index < polygon.vertCount
+                        ? meshTile->verts + polygon.verts[index] * 3
+                        : meshTile->detailVerts + (detail.vertBase + index - polygon.vertCount) * 3;
+                    vertices.emplace_back(vertex[0], vertex[1], vertex[2]);
+                }
+            }
+        }
+
+        outVertices = std::move(vertices);
+        outError.clear();
+        return true;
     }
 }

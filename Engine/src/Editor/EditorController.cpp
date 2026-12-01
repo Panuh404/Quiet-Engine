@@ -22,6 +22,8 @@
 #include "Quiet/Math/Geometry.h"
 #include "Quiet/Core/Log.h"
 #include "Quiet/Project/ProjectContext.h"
+#include "Quiet/Project/AssetRegistry.h"
+
 #include "Renderer/Vulkan/Mesh/StaticMesh.h"
 #include "Renderer/Vulkan/VulkanRenderer.h"
 #include "Scene/Components/ScriptComponent.h"
@@ -29,9 +31,113 @@
 #include "Scene/Camera/FreeCamera.h"
 #include "Scene/Scene.h"
 #include "Scripting/ScriptMetadata.h"
+#include "Navigation/NavigationBaker.h"
+#include "Navigation/SceneNavigationGeometry.h"
+
 
 namespace Quiet::Editor
 {
+    struct EditorController::NavigationBuild
+    {
+        Navigation::BakedNavigationTile Tile;
+        std::vector<glm::vec3> Preview;
+    };
+
+    EditorController::EditorController() = default;
+    EditorController::~EditorController() = default;
+
+    void EditorController::InvalidateNavigationBuild()
+    {
+        m_NavigationBuild.reset();
+    }
+
+    std::span<const glm::vec3> EditorController::GetNavigationPreview() const
+    {
+        if (!m_NavigationBuild ||
+            m_State.Scene.Mode != SceneMode::Edit ||
+            !m_State.Viewport.ShowNavigationMesh ||
+            m_History.HasPendingMutation())
+        {
+            return {};
+        }
+
+        return m_NavigationBuild->Preview;
+    }
+
+    void EditorController::BuildNavigation(const Scene::Scene& scene, const Project::ProjectContext& project)
+    {
+        if (m_State.Scene.Mode != SceneMode::Edit) return;
+        if (m_History.HasPendingMutation())
+        {
+            QUIET_CORE_WARN("Finish the active Scene edit before building navigation.");
+            return;
+        }
+
+        InvalidateNavigationBuild();
+
+        const Scene::Actor* volume = nullptr;
+        std::vector<Core::UUID> meshActors;
+
+        for (const Scene::Actor& actor : scene.GetActors())
+        {
+            if (actor.HasComponent<Scene::NavigationBoundsComponent>())
+            {
+                if (volume)
+                {
+                    QUIET_CORE_WARN("Build Navigation requires exactly one Navigation Bounds Volume.");
+                    return;
+                }
+                volume = &actor;
+                continue;
+            }
+
+            const auto* mesh = actor.TryGetComponent<Scene::StaticMeshComponent>();
+            if (!mesh || !mesh->Visible || !mesh->MeshResourceID.IsValid()) continue;
+
+            const auto* body = actor.TryGetComponent<Scene::RigidBodyComponent>();
+            if (body && body->MotionType != Scene::RigidBodyMotionType::Static) continue;
+
+            const auto* rotator = actor.TryGetComponent<Scene::RotatorComponent>();
+            if (rotator && rotator->RotationSpeedDegreesPerSecond != 0.0f) continue;
+
+            const auto* record = Project::AssetRegistryIO::FindByID(project.GetAssetRegistry(), mesh->MeshResourceID);
+            if (record && record->BuiltIn) continue;
+
+            meshActors.push_back(actor.GetID());
+        }
+
+        if (!volume)
+        {
+            QUIET_CORE_WARN("Add a Navigation Bounds Volume before building navigation.");
+            return;
+        }
+
+        if (meshActors.empty())
+        {
+            QUIET_CORE_WARN("Build Navigation found no eligible imported Static Mesh Actors.");
+            return;
+        }
+
+        const glm::vec3 center = volume->GetComponent<Scene::TransformComponent>().WorldTransform.Position;
+        const glm::vec3 halfSize = volume->GetComponent<Scene::NavigationBoundsComponent>().Size * 0.5f;
+        const Math::AABB bounds{center - halfSize, center + halfSize};
+
+        auto build = std::make_unique<NavigationBuild>();
+        Navigation::SceneNavigationGeometry geometry;
+        std::string error;
+
+        if (!Navigation::CollectSceneNavigationGeometry(scene, project, meshActors, geometry, error) ||
+            !Navigation::BakeNavigationTile(geometry.Positions, geometry.Indices, bounds, build->Tile, error) ||
+            !Navigation::ExtractNavigationSurfaceTriangles(build->Tile, build->Preview, error))
+        {
+            QUIET_CORE_WARN("Build Navigation failed. {}", error);
+            return;
+        }
+
+        QUIET_CORE_INFO("Built navigation with {} surface triangles.", build->Preview.size() / 3);
+        m_NavigationBuild = std::move(build);
+    }
+
     void EditorController::ResetSelection()
     {
         m_State.Selection.SelectActor(std::nullopt);
@@ -40,6 +146,7 @@ namespace Quiet::Editor
 
     void EditorController::ResetSceneHistory(const Scene::Scene& scene)
     {
+        InvalidateNavigationBuild();
         m_History.Reset(scene, m_State);
         m_ScriptSourceWriteTimes.clear();
         m_State.Scripting.SourceErrors.clear();
@@ -57,17 +164,23 @@ namespace Quiet::Editor
 
     bool EditorController::EndSceneMutation(const Scene::Scene& scene)
     {
-        return m_History.EndMutation(scene, m_State);
+        const bool changed = m_History.EndMutation(scene, m_State);
+        if (changed) InvalidateNavigationBuild();
+        return changed;
     }
 
     bool EditorController::Undo(Scene::Scene& scene)
     {
-        return m_History.Undo(scene, m_State);
+        const bool changed = m_History.Undo(scene, m_State);
+        if (changed) InvalidateNavigationBuild();
+        return changed;
     }
 
     bool EditorController::Redo(Scene::Scene& scene)
     {
-        return m_History.Redo(scene, m_State);
+        const bool changed = m_History.Redo(scene, m_State);
+        if (changed) InvalidateNavigationBuild();
+        return changed;
     }
 
     void EditorController::SynchronizeScriptSources(Scene::Scene& scene, const Project::ProjectContext& projectContext)
