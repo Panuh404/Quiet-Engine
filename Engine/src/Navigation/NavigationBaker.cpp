@@ -11,6 +11,8 @@
 #include <DetourNavMeshBuilder.h>
 #include <Recast.h>
 
+#include "Quiet/Math/Geometry.h"
+
 namespace Quiet::Navigation
 {
     bool BakeNavigationTile(
@@ -284,5 +286,124 @@ namespace Quiet::Navigation
         outTile.m_Bytes.assign(tile.get(), tile.get() + tileSize);
         outError.clear();
         return true;
+    }
+
+    bool BakeNavigationTile(
+        std::span<const glm::vec3> positions,
+        std::span<const Assets::MeshIndex> indices,
+        const Math::AABB& bounds,
+        BakedNavigationTile& outTile,
+        std::string& outError)
+    {
+        const auto fail = [&](const char* message)
+        {
+            outError = message;
+            return false;
+        };
+
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            if (!std::isfinite(bounds.Min[axis]) ||
+                !std::isfinite(bounds.Max[axis]) ||
+                bounds.Min[axis] >= bounds.Max[axis])
+            {
+                return fail("Navigation bake bounds must be finite with a positive size on every axis.");
+            }
+        }
+
+        if (positions.empty() || indices.empty() || indices.size() % 3 != 0)
+            return fail("Navigation bake requires indexed triangles.");
+
+        constexpr auto maxPositions = static_cast<std::size_t>(std::numeric_limits<int>::max() / 3);
+        if (positions.size() > maxPositions || indices.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        {
+            return fail("Navigation geometry exceeds Recast's input index range.");
+        }
+
+        for (const glm::vec3& position : positions)
+        {
+            if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+                return fail("Navigation geometry contains a non-finite position.");
+        }
+
+        for (const Assets::MeshIndex index : indices)
+        {
+            if (index >= positions.size())
+                return fail("Navigation geometry contains an out-of-range vertex index.");
+        }
+
+        std::vector<glm::vec3> clippedPositions;
+        std::vector<Assets::MeshIndex> clippedIndices;
+        std::vector<glm::dvec3> polygon;
+        std::vector<glm::dvec3> nextPolygon;
+        polygon.reserve(9);
+        nextPolygon.reserve(9);
+
+        const auto clipAgainstPlane = [&](int axis, double plane, double inward)
+        {
+            if (polygon.empty()) return;
+
+            nextPolygon.clear();
+            glm::dvec3 previous = polygon.back();
+            double previousDistance = inward * (previous[axis] - plane);
+
+            for (const glm::dvec3& current : polygon)
+            {
+                const double currentDistance = inward * (current[axis] - plane);
+                const bool crossesPlane = (previousDistance < 0.0 && currentDistance > 0.0) || (previousDistance > 0.0 && currentDistance < 0.0);
+                if (crossesPlane)
+                {
+                    const double t = previousDistance / (previousDistance - currentDistance);
+                    glm::dvec3 intersection = glm::mix(previous, current, t);
+                    intersection[axis] = plane;
+                    nextPolygon.push_back(intersection);
+                }
+
+                if (currentDistance >= 0.0)
+                    nextPolygon.push_back(current);
+
+                previous = current;
+                previousDistance = currentDistance;
+            }
+
+            polygon.swap(nextPolygon);
+        };
+
+        for (std::size_t triangle = 0; triangle < indices.size(); triangle += 3)
+        {
+            polygon.clear();
+            for (std::size_t corner = 0; corner < 3; ++corner)
+                polygon.emplace_back(positions[indices[triangle + corner]]);
+
+            for (int axis = 0; axis < 3 && polygon.size() >= 3; ++axis)
+            {
+                clipAgainstPlane(axis, bounds.Min[axis], 1.0);
+                clipAgainstPlane(axis, bounds.Max[axis], -1.0);
+            }
+
+            if (polygon.size() < 3) continue;
+
+            const glm::vec3 a(polygon.front());
+            for (std::size_t corner = 1; corner + 1 < polygon.size(); ++corner)
+            {
+                const glm::vec3 b(polygon[corner]);
+                const glm::vec3 c(polygon[corner + 1]);
+
+                const glm::dvec3 normal = glm::cross(glm::dvec3(b) - glm::dvec3(a), glm::dvec3(c) - glm::dvec3(a));
+                if (glm::dot(normal, normal) == 0.0) continue;
+
+                if (clippedPositions.size() > maxPositions - 3)
+                    return fail("Clipped navigation geometry exceeds Recast's input index range.");
+
+                const auto first = static_cast<Assets::MeshIndex>(clippedPositions.size());
+                clippedPositions.insert(clippedPositions.end(), {a, b, c});
+                clippedIndices.insert(clippedIndices.end(), {first, first + 1, first + 2});
+            }
+        }
+
+        if (clippedIndices.empty())
+            return fail("No navigation triangles intersect the bounds volume.");
+
+        return BakeNavigationTile(clippedPositions, clippedIndices, outTile, outError);
     }
 }

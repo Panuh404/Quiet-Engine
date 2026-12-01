@@ -8,6 +8,11 @@
 
 #include "Quiet/Assets/MeshData.h"
 
+namespace Quiet::Math
+{
+    struct AABB;
+}
+
 namespace Quiet::Navigation
 {
     class BakedNavigationTile
@@ -33,6 +38,15 @@ namespace Quiet::Navigation
     [[nodiscard]] bool BakeNavigationTile(
         std::span<const glm::vec3> positions,
         std::span<const Assets::MeshIndex> indices,
+        BakedNavigationTile& outTile,
+        std::string& outError);
+
+    // Clips world-space triangles to the bounds before baking.
+    // A failed bake leaves outTile unchanged.
+    [[nodiscard]] bool BakeNavigationTile(
+        std::span<const glm::vec3> positions,
+        std::span<const Assets::MeshIndex> indices,
+        const Math::AABB& bounds,
         BakedNavigationTile& outTile,
         std::string& outError);
 }
