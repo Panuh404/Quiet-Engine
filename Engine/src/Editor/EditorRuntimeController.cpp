@@ -111,8 +111,11 @@ namespace Quiet::Editor
         DestroyRuntimeScene();
         m_AudioSubsystem.StopPreview();
 
+        const Navigation::BakedNavigationTile* navigationTile =
+            runtimeMode == Scene::RuntimeMode::Play ? m_EditorController.GetBakedNavigationTile() : nullptr;
+
         m_RuntimeScene = std::make_unique<Scene::Scene>(m_EditorScene);
-        m_RuntimeScene->BeginRuntime(runtimeMode, m_PhysicsSubsystem, m_AudioSubsystem, m_ProjectContext, m_Input);
+        m_RuntimeScene->BeginRuntime(runtimeMode, m_PhysicsSubsystem, m_AudioSubsystem, m_ProjectContext, m_Input, navigationTile);
     }
 
     void EditorRuntimeController::DestroyRuntimeScene()

@@ -12,10 +12,12 @@
 #include <glm/mat3x3.hpp>
 #include <glm/matrix.hpp>
 #include <glm/vec4.hpp>
+#include <glm/geometric.hpp>
 
 #include "Quiet/Assets/MeshImporter.h"
 #include "Quiet/Project/AssetRegistry.h"
 #include "Quiet/Project/ProjectContext.h"
+#include "Renderer/Vulkan/Mesh/MeshPrimitives.h"
 #include "Scene/Components/StaticMeshComponent.h"
 #include "Scene/Components/TransformComponent.h"
 #include "Scene/Scene.h"
@@ -73,40 +75,72 @@ namespace Quiet::Navigation
             if (!std::isfinite(determinant) || determinant == 0.0f)
                 return failActor(actorID, assetID, "Actor transform is singular or non-finite.");
 
-            auto [sourceIt, needsImport] = sourceGeometry.try_emplace(assetID);
+            auto [sourceIt, needsSource] = sourceGeometry.try_emplace(assetID);
             SceneNavigationGeometry& source = sourceIt->second;
-            if (needsImport)
+            if (needsSource)
             {
                 const auto* record = Project::AssetRegistryIO::FindByID(project.GetAssetRegistry(), assetID);
                 if (!record || record->Type != Project::AssetType::Mesh)
                     return failActor(actorID, assetID, "Asset is not registered as a mesh.");
+
+                std::vector<Assets::MeshVertex> vertices;
                 if (record->BuiltIn)
-                    return failActor(actorID, assetID, "Built-in mesh geometry is not supported yet.");
-                if (record->Path.empty())
-                    return failActor(actorID, assetID, "Mesh asset has no source path.");
+                {
+                    auto primitive = Renderer::Vulkan::MeshPrimitives::Create(assetID);
+                    if (!primitive || !primitive->IsValid())
+                        return failActor(actorID, assetID, "Could not generate built-in mesh geometry.");
 
-                const std::filesystem::path rawPath = record->Path;
-                const std::filesystem::path sourcePath = rawPath.is_absolute()
-                    ? rawPath.lexically_normal()
-                    : (project.GetRootPath() / rawPath).lexically_normal();
+                    vertices = std::move(primitive->Vertices);
+                    source.Indices = std::move(primitive->Indices);
+                }
+                else
+                {
+                    if (record->Path.empty())
+                        return failActor(actorID, assetID, "Mesh asset has no source path.");
 
-                Assets::MeshImportResult imported = Assets::MeshImporter::LoadFromFile(sourcePath);
-                if (!imported.Succeeded())
-                    return failActor(actorID, assetID,
-                                     "Could not import '" + sourcePath.string() + "': " + imported.Error);
+                    const std::filesystem::path rawPath = record->Path;
+                    const std::filesystem::path sourcePath = rawPath.is_absolute()
+                        ? rawPath.lexically_normal()
+                        : (project.GetRootPath() / rawPath).lexically_normal();
 
-                const std::size_t vertexCount = imported.Vertices.size();
-                if (imported.Indices.size() % 3 != 0 ||
-                    std::any_of(imported.Indices.begin(), imported.Indices.end(),
+                    Assets::MeshImportResult imported = Assets::MeshImporter::LoadFromFile(sourcePath);
+                    if (!imported.Succeeded())
+                    {
+                        return failActor(actorID, assetID, "Could not import '" + sourcePath.string() + "': " + imported.Error);
+                    }
+
+                    vertices = std::move(imported.Vertices);
+                    source.Indices = std::move(imported.Indices);
+                }
+
+                const std::size_t vertexCount = vertices.size();
+                if (source.Indices.size() % 3 != 0 || std::any_of(source.Indices.begin(), source.Indices.end(),
                                 [vertexCount](Assets::MeshIndex index) { return index >= vertexCount; }))
                 {
-                    return failActor(actorID, assetID, "Imported mesh has invalid triangle indices.");
+                    return failActor(actorID, assetID, "Mesh has invalid triangle indices.");
+                }
+
+                if (record->BuiltIn)
+                {
+                    // Recast derives normals from winding. Match the primitive's
+                    // authored normals in the navigation copy of the indices.
+                    for (std::size_t i = 0; i < source.Indices.size(); i += 3)
+                    {
+                        const auto& a = vertices[source.Indices[i]];
+                        const auto& b = vertices[source.Indices[i + 1]];
+                        const auto& c = vertices[source.Indices[i + 2]];
+
+                        const glm::vec3 faceNormal = glm::cross(b.Position - a.Position, c.Position - a.Position);
+                        const glm::vec3 authoredNormal = a.Normal + b.Normal + c.Normal;
+
+                        if (glm::dot(faceNormal, authoredNormal) < 0.0f)
+                            std::swap(source.Indices[i + 1], source.Indices[i + 2]);
+                    }
                 }
 
                 source.Positions.reserve(vertexCount);
-                for (const Assets::MeshVertex& vertex : imported.Vertices)
+                for (const Assets::MeshVertex& vertex : vertices)
                     source.Positions.push_back(vertex.Position);
-                source.Indices = std::move(imported.Indices);
             }
 
             if (source.Positions.size() > maxVertices - result.Positions.size())
@@ -116,8 +150,7 @@ namespace Quiet::Navigation
             for (const glm::vec3& localPosition : source.Positions)
             {
                 const glm::vec3 worldPosition(model * glm::vec4(localPosition, 1.0f));
-                if (!std::isfinite(worldPosition.x) || !std::isfinite(worldPosition.y) ||
-                    !std::isfinite(worldPosition.z))
+                if (!std::isfinite(worldPosition.x) || !std::isfinite(worldPosition.y) || !std::isfinite(worldPosition.z))
                 {
                     return failActor(actorID, assetID, "Actor produced a non-finite world-space position.");
                 }

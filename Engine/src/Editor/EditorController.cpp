@@ -100,9 +100,6 @@ namespace Quiet::Editor
             const auto* rotator = actor.TryGetComponent<Scene::RotatorComponent>();
             if (rotator && rotator->RotationSpeedDegreesPerSecond != 0.0f) continue;
 
-            const auto* record = Project::AssetRegistryIO::FindByID(project.GetAssetRegistry(), mesh->MeshResourceID);
-            if (record && record->BuiltIn) continue;
-
             meshActors.push_back(actor.GetID());
         }
 
@@ -114,7 +111,7 @@ namespace Quiet::Editor
 
         if (meshActors.empty())
         {
-            QUIET_CORE_WARN("Build Navigation found no eligible imported Static Mesh Actors.");
+            QUIET_CORE_WARN("Build Navigation found no eligible Static Mesh Actors.");
             return;
         }
 
@@ -136,6 +133,16 @@ namespace Quiet::Editor
 
         QUIET_CORE_INFO("Built navigation with {} surface triangles.", build->Preview.size() / 3);
         m_NavigationBuild = std::move(build);
+    }
+
+    const Navigation::BakedNavigationTile* EditorController::GetBakedNavigationTile() const
+    {
+        if (!m_NavigationBuild || m_State.Scene.Mode != SceneMode::Edit || m_History.HasPendingMutation())
+        {
+            return nullptr;
+        }
+
+        return &m_NavigationBuild->Tile;
     }
 
     void EditorController::ResetSelection()

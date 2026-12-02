@@ -27,7 +27,7 @@ namespace Quiet::Navigation
         std::vector<Assets::MeshIndex> Indices;
     };
 
-    // Collects imported mesh geometry from explicit Actors in an editable Scene.
+    // Collects imported and built-in mesh geometry from explicit Actors in an editable Scene.
     // Repeated Actor IDs are ignored. A failed collection leaves outGeometry unchanged.
     [[nodiscard]] bool CollectSceneNavigationGeometry(
         const Scene::Scene& scene,

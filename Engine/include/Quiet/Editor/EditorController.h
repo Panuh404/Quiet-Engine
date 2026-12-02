@@ -32,6 +32,11 @@ namespace Quiet::Renderer::Vulkan
     class VulkanRenderer;
 }
 
+namespace Quiet::Navigation
+{
+    class BakedNavigationTile;
+}
+
 namespace Quiet::Editor
 {
     /**
@@ -80,6 +85,7 @@ namespace Quiet::Editor
                                      bool mouseCaptureEnabled);
 
         void BuildNavigation(const Scene::Scene& scene, const Project::ProjectContext& project);
+        [[nodiscard]] const Navigation::BakedNavigationTile* GetBakedNavigationTile() const;
         void InvalidateNavigationBuild();
 
         void DrawViewportDebugIcons(const Scene::Scene& scene,
