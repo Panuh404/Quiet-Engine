@@ -30,6 +30,8 @@
 #include "Quiet/Input/Input.h"
 #include "Physics/PhysicsSubsystem.h"
 #include "Audio/AudioSubsystem.h"
+#include "Navigation/NavigationBaker.h"
+
 #include "Quiet/Editor/EditorController.h"
 #include "Quiet/Editor/EditorRuntimeController.h"
 #include "Quiet/Editor/EditorSceneWorkflow.h"
@@ -433,6 +435,8 @@ namespace Quiet::Core
     void Application::InitializeSandboxStartup()
     {
         Project::RuntimeManifest runtimeManifest{};
+        Navigation::BakedNavigationTile navigationTile;
+        const Navigation::BakedNavigationTile* startupNavigation = nullptr;
 
         if (!m_Spec.RuntimePackagePath.empty())
         {
@@ -448,6 +452,19 @@ namespace Quiet::Core
             if (!Project::RuntimeManifestIO::LoadFromFile(manifestPath, runtimeManifest))
             {
                 throw std::runtime_error("Failed to load runtime manifest: " + manifestPath.string());
+            }
+
+            if (!runtimeManifest.StartupNavigation.empty())
+            {
+                const auto navigationPath = (packageRoot / std::filesystem::path(runtimeManifest.StartupNavigation)).lexically_normal();
+                std::string error;
+                if (!Navigation::LoadCookedNavigationTile(navigationPath, navigationTile, error))
+                {
+                    throw std::runtime_error("Failed to load startup navigation '" + navigationPath.string() + "': " + error);
+                }
+
+                startupNavigation = &navigationTile;
+                QUIET_CORE_INFO("Loaded cooked navigation tile '{}'.", navigationPath.string());
             }
 
             if (!m_ProjectContext.InitializeRuntimePackage(packageRoot, runtimeManifest))
@@ -510,7 +527,8 @@ namespace Quiet::Core
             *m_PhysicsSubsystem,
             *m_AudioSubsystem,
             m_ProjectContext,
-            *m_Input);
+            *m_Input,
+            startupNavigation);
 
         if (!m_Spec.RuntimePackagePath.empty())
             MountRuntimeHUD(*m_Scene);

@@ -72,11 +72,9 @@ namespace Quiet::Cooker
                 return fail("Could not open '" + temporaryPath.string() + "'.");
 
             // QNAV magic, then the little-endian format version.
-            constexpr char header[] = {'Q', 'N', 'A', 'V', 1, 0, 0, 0};
             const auto bytes = tile.GetBytes();
-            output.write(header, sizeof(header));
-            output.write(reinterpret_cast<const char*>(bytes.data()),
-                         static_cast<std::streamsize>(bytes.size()));
+            output.write(Navigation::CookedNavigationHeader, sizeof(Navigation::CookedNavigationHeader));
+            output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
             output.close();
 
             if (!output)

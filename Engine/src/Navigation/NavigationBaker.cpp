@@ -6,6 +6,9 @@
 #include <limits>
 #include <memory>
 #include <utility>
+#include <bit>
+#include <cstring>
+#include <fstream>
 
 #include <DetourAlloc.h>
 #include <DetourNavMesh.h>
@@ -406,6 +409,167 @@ namespace Quiet::Navigation
             return fail("No navigation triangles intersect the bounds volume.");
 
         return BakeNavigationTile(clippedPositions, clippedIndices, outTile, outError);
+    }
+
+    bool LoadCookedNavigationTile(
+        const std::filesystem::path& path,
+        BakedNavigationTile& outTile,
+        std::string& outError)
+    {
+        const auto fail = [&](const char* message)
+        {
+            outError = message;
+            return false;
+        };
+
+        if constexpr (std::endian::native != std::endian::little)
+            return fail("QNAV v1 requires a little-endian runtime.");
+
+        std::ifstream input(path, std::ios::binary | std::ios::ate);
+        if (!input)
+            return fail("Could not open the navigation file.");
+
+        constexpr auto fileHeaderSize = static_cast<std::streamoff>(sizeof(CookedNavigationHeader));
+        const std::streamoff fileSize = input.tellg();
+        if (fileSize < fileHeaderSize + static_cast<std::streamoff>(sizeof(dtMeshHeader)) || fileSize - fileHeaderSize > std::numeric_limits<int>::max())
+        {
+            return fail("Invalid navigation file size.");
+        }
+
+        input.seekg(0);
+        char fileHeader[sizeof(CookedNavigationHeader)]{};
+        dtMeshHeader header{};
+        if (!input.read(fileHeader, sizeof(fileHeader)) || std::memcmp(fileHeader, CookedNavigationHeader, sizeof(fileHeader)) != 0)
+        {
+            return fail("Invalid QNAV signature or unsupported file version.");
+        }
+
+        if (!input.read(reinterpret_cast<char*>(&header), sizeof(header)) || header.magic != DT_NAVMESH_MAGIC || header.version != DT_NAVMESH_VERSION)
+        {
+            return fail("Invalid Detour tile signature or version.");
+        }
+
+        constexpr int maxVertexCount = std::numeric_limits<unsigned short>::max();
+        if (header.x != 0 || header.y != 0 || header.layer != 0 ||
+            header.offMeshConCount != 0 || header.offMeshBase != header.polyCount ||
+            header.bvNodeCount != 0 ||
+            header.polyCount <= 0 || header.polyCount >= DT_EXT_LINK ||
+            header.vertCount < 3 || header.vertCount >= maxVertexCount ||
+            header.maxLinkCount <= 0 ||
+            header.maxLinkCount > header.polyCount * DT_VERTS_PER_POLYGON * 3 ||
+            header.detailMeshCount != header.polyCount ||
+            header.detailVertCount < 0 || header.detailVertCount > maxVertexCount ||
+            header.detailTriCount <= 0 || header.detailTriCount > header.polyCount * 255)
+        {
+            return fail("Unsupported or invalid Detour tile counts.");
+        }
+
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const float extent = header.bmax[axis] - header.bmin[axis];
+            if (!std::isfinite(header.bmin[axis]) || !std::isfinite(header.bmax[axis]) ||
+                !std::isfinite(extent) || extent <= 0.0f)
+            {
+                return fail("Invalid Detour tile bounds.");
+            }
+        }
+
+        if (!std::isfinite(header.walkableHeight) || header.walkableHeight <= 0.0f ||
+            !std::isfinite(header.walkableRadius) || header.walkableRadius < 0.0f ||
+            !std::isfinite(header.walkableClimb) || header.walkableClimb < 0.0f)
+        {
+            return fail("Invalid Detour agent settings.");
+        }
+
+        // Detour lays out each section on a four-byte boundary.
+        const auto align4 = [](std::size_t size) { return (size + 3) & ~std::size_t{3}; };
+        const auto polygonCount = static_cast<std::size_t>(header.polyCount);
+        const auto vertexCount = static_cast<std::size_t>(header.vertCount);
+        const auto detailVertexCount = static_cast<std::size_t>(header.detailVertCount);
+        const auto detailTriangleCount = static_cast<std::size_t>(header.detailTriCount);
+
+        const auto verticesOffset = align4(sizeof(dtMeshHeader));
+        const auto polygonsOffset = verticesOffset + align4(sizeof(float) * 3 * vertexCount);
+        const auto linksOffset = polygonsOffset + align4(sizeof(dtPoly) * polygonCount);
+        const auto detailsOffset = linksOffset + align4(sizeof(dtLink) * static_cast<std::size_t>(header.maxLinkCount));
+        const auto detailVerticesOffset = detailsOffset + align4(sizeof(dtPolyDetail) * polygonCount);
+        const auto detailTrianglesOffset = detailVerticesOffset + align4(sizeof(float) * 3 * detailVertexCount);
+        const auto payloadSize = detailTrianglesOffset + align4(4 * detailTriangleCount);
+
+        if (payloadSize != static_cast<std::size_t>(fileSize - fileHeaderSize))
+            return fail("Detour tile sections do not match the file size.");
+
+        std::vector<unsigned char> bytes(payloadSize);
+        input.seekg(fileHeaderSize);
+        if (!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+        {
+            return fail("Could not read the complete Detour tile.");
+        }
+
+        const auto readValue = [&](std::size_t offset, auto& value)
+        {
+            std::memcpy(&value, bytes.data() + offset, sizeof(value));
+        };
+
+        const auto finiteVertices = [&](std::size_t offset, std::size_t count)
+        {
+            for (std::size_t i = 0; i < count * 3; ++i)
+            {
+                float value{};
+                readValue(offset + i * sizeof(float), value);
+                if (!std::isfinite(value)) return false;
+            }
+            return true;
+        };
+
+        if (!finiteVertices(verticesOffset, vertexCount) ||
+            !finiteVertices(detailVerticesOffset, detailVertexCount))
+        {
+            return fail("Detour tile contains a non-finite vertex.");
+        }
+
+        for (std::size_t i = 0; i < polygonCount; ++i)
+        {
+            dtPoly polygon{};
+            dtPolyDetail detail{};
+            readValue(polygonsOffset + i * sizeof(polygon), polygon);
+            readValue(detailsOffset + i * sizeof(detail), detail);
+
+            if (polygon.getType() != DT_POLYTYPE_GROUND ||
+                polygon.vertCount < 3 || polygon.vertCount > DT_VERTS_PER_POLYGON)
+            {
+                return fail("Invalid Detour ground polygon.");
+            }
+
+            for (unsigned int corner = 0; corner < polygon.vertCount; ++corner)
+            {
+                if (polygon.verts[corner] >= vertexCount || polygon.neis[corner] > polygonCount)
+                    return fail("Invalid Detour polygon vertex or neighbour index.");
+            }
+
+            if (detail.vertBase > detailVertexCount ||
+                detail.vertCount > detailVertexCount - detail.vertBase ||
+                detail.triBase > detailTriangleCount ||
+                detail.triCount == 0 || detail.triCount > detailTriangleCount - detail.triBase)
+            {
+                return fail("Invalid Detour polygon detail range.");
+            }
+
+            const unsigned int localVertexCount = polygon.vertCount + detail.vertCount;
+            for (std::size_t triangle = 0; triangle < detail.triCount; ++triangle)
+            {
+                const std::size_t offset = detailTrianglesOffset + (detail.triBase + triangle) * 4;
+                for (std::size_t corner = 0; corner < 3; ++corner)
+                {
+                    if (bytes[offset + corner] >= localVertexCount)
+                        return fail("Invalid Detour detail triangle index.");
+                }
+            }
+        }
+
+        outTile.m_Bytes = std::move(bytes);
+        outError.clear();
+        return true;
     }
 
     bool ExtractNavigationSurfaceTriangles(
