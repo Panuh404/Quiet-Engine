@@ -1,13 +1,102 @@
 #include "Package/PackageBuilder.h"
 
 #include <utility>
+#include <exception>
+#include <fstream>
 
+#include "Navigation/NavigationBaker.h"
+#include "Navigation/SceneNavigationGeometry.h"
+#include "Quiet/Project/ProjectContext.h"
+#include "Quiet/Scene/SceneDocument.h"
+#include "Renderer/Vulkan/Mesh/MeshLibrary.h"
+#include "Scene/Scene.h"
 #include "Quiet/UI/UIDocument.h"
 
 namespace Quiet::Cooker
 {
     namespace
     {
+        constexpr char StartupNavigationPath[] = "Content/Navigation/Startup.qnav";
+
+        bool PackageStartupNavigation(
+            const std::filesystem::path& cookedScenePath,
+            const Project::ProjectDescriptor& descriptor,
+            const CookContext& context,
+            std::string& outRuntimePath,
+            std::string& outError)
+        {
+            namespace fs = std::filesystem;
+
+            const auto fail = [&](const std::string& reason)
+            {
+                outError = "Failed to cook navigation for '" + cookedScenePath.string() + "': " + reason;
+                return false;
+            };
+
+            Renderer::Vulkan::MeshLibrary meshLibrary;
+            Scene::Scene scene;
+            try
+            {
+                if (!Scene::SceneDocument::Load(scene, meshLibrary, cookedScenePath))
+                    return fail("Could not load the packaged Scene.");
+            }
+            catch (const std::exception& error)
+            {
+                return fail(error.what());
+            }
+
+            Project::ProjectContext project;
+            // Initialize derives the source root from the parent of this path.
+            project.Initialize(context.ProjectRoot / "NavigationCook.quiet", descriptor);
+            project.GetAssetRegistry() = context.AssetRegistry;
+
+            Navigation::BakedNavigationTile tile;
+            std::string error;
+            const auto status = Navigation::BakeSceneNavigation(scene, project, tile, error);
+            if (status == Navigation::SceneNavigationBakeStatus::NoBounds)
+                return true;
+            if (status == Navigation::SceneNavigationBakeStatus::Failed)
+                return fail(error);
+
+            const fs::path tilePath = context.OutputRoot / StartupNavigationPath;
+            std::error_code ec;
+            fs::create_directories(tilePath.parent_path(), ec);
+            if (ec)
+                return fail("Could not create the navigation output directory: " + ec.message());
+
+            fs::path temporaryPath = tilePath;
+            temporaryPath += ".tmp";
+
+            std::ofstream output(temporaryPath, std::ios::binary | std::ios::trunc);
+            if (!output)
+                return fail("Could not open '" + temporaryPath.string() + "'.");
+
+            // QNAV magic, then the little-endian format version.
+            constexpr char header[] = {'Q', 'N', 'A', 'V', 1, 0, 0, 0};
+            const auto bytes = tile.GetBytes();
+            output.write(header, sizeof(header));
+            output.write(reinterpret_cast<const char*>(bytes.data()),
+                         static_cast<std::streamsize>(bytes.size()));
+            output.close();
+
+            if (!output)
+            {
+                fs::remove(temporaryPath, ec);
+                return fail("Could not write '" + temporaryPath.string() + "'.");
+            }
+
+            fs::rename(temporaryPath, tilePath, ec);
+            if (ec)
+            {
+                const std::string reason = ec.message();
+                fs::remove(temporaryPath, ec);
+                return fail("Could not publish '" + tilePath.string() + "': " + reason);
+            }
+
+            outRuntimePath = StartupNavigationPath;
+            return true;
+        }
+
         bool PackageUIAssets(CookContext& context, std::string& outError)
         {
             namespace fs = std::filesystem;
@@ -115,6 +204,8 @@ namespace Quiet::Cooker
         Project::RuntimeManifest runtimeManifest{};
         runtimeManifest.ProjectName = descriptor.Name;
         runtimeManifest.StartupScene = runtimeScenePath.generic_string();
+        if (!PackageStartupNavigation(cookedScenePath, descriptor, context, runtimeManifest.StartupNavigation, outError))
+            return false;
         runtimeManifest.Assets = std::move(context.RuntimeAssets);
 
         const fs::path runtimeManifestPath = context.OutputRoot / "RuntimeManifest.json";
@@ -128,6 +219,19 @@ namespace Quiet::Cooker
         if (!PruneStaleCookedAssets(context.OutputRoot, runtimeManifest, outResult.CleanupStats, cleanupError))
         {
             outResult.CleanupWarning = std::move(cleanupError);
+        }
+
+        if (runtimeManifest.StartupNavigation.empty())
+        {
+            std::error_code navigationCleanupError;
+            fs::remove(context.OutputRoot / StartupNavigationPath, navigationCleanupError);
+            if (navigationCleanupError)
+            {
+                if (!outResult.CleanupWarning.empty())
+                    outResult.CleanupWarning += '\n';
+
+                outResult.CleanupWarning += "Failed to remove stale startup navigation: " + navigationCleanupError.message();
+            }
         }
 
         const fs::path cookCachePath = context.OutputRoot / ".quiet-cook-cache.json";

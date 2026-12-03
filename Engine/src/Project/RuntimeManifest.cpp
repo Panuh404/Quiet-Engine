@@ -46,6 +46,7 @@ namespace Quiet::Project
         bool ValidateManifest(const RuntimeManifest& manifest)
         {
             if (manifest.Version != CurrentRuntimeManifestVersion || manifest.ProjectName.empty()) return false;
+            if (!manifest.StartupNavigation.empty() && !IsSafePackageRelativePath(manifest.StartupNavigation)) return false;
             if (!IsSafePackageRelativePath(manifest.StartupScene)) return false;
 
             std::unordered_set<Core::UUID> assetIDs;
@@ -95,6 +96,7 @@ namespace Quiet::Project
             manifest.Version = version;
             manifest.ProjectName = root.at("ProjectName").get<std::string>();
             manifest.StartupScene = root.at("StartupScene").get<std::string>();
+            manifest.StartupNavigation = root.value("StartupNavigation", std::string{});
 
             const json& assets = root.at("Assets");
             if (!assets.is_array()) return false;
@@ -155,6 +157,8 @@ namespace Quiet::Project
         root["Version"] = sortedManifest.Version;
         root["ProjectName"] = sortedManifest.ProjectName;
         root["StartupScene"] = sortedManifest.StartupScene;
+        if (!sortedManifest.StartupNavigation.empty())
+            root["StartupNavigation"] = sortedManifest.StartupNavigation;
         root["Assets"] = json::array();
 
         for (const RuntimeAssetRecord& record : sortedManifest.Assets)

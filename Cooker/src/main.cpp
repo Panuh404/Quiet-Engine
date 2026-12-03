@@ -12,6 +12,7 @@
 #include "Package/PackageLayout.h"
 #include "Script/ScriptCooker.h"
 
+#include "Quiet/Core/Log.h"
 #include "Quiet/Project/AssetRegistry.h"
 #include "Quiet/Project/ProjectDescriptor.h"
 #include "Quiet/Project/RuntimeManifest.h"
@@ -226,6 +227,8 @@ int main(int argc, char** argv)
 
     Quiet::Cooker::PackageBuildResult packageResult{};
     std::string packageError;
+    Quiet::Core::Log::Init();
+
     if (!Quiet::Cooker::FinalizeRuntimePackage(startupScenePath, descriptor, cookContext, packageResult, packageError))
     {
         std::cerr << packageError << '\n';

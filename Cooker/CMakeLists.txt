@@ -37,6 +37,7 @@ target_sources(Quiet_Cooker
 target_link_libraries(Quiet_Cooker
     PRIVATE
         Quiet::Engine
+        EnTT::EnTT
         meshoptimizer
         libzstd_static
         ktx
@@ -47,4 +48,5 @@ target_link_libraries(Quiet_Cooker
 target_include_directories(Quiet_Cooker
         PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/../Engine/src
 )

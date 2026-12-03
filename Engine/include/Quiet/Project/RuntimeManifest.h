@@ -29,6 +29,7 @@ namespace Quiet::Project
         int Version = CurrentRuntimeManifestVersion;
         std::string ProjectName;
         std::string StartupScene;
+        std::string StartupNavigation;
         std::vector<RuntimeAssetRecord> Assets;
     };
 
