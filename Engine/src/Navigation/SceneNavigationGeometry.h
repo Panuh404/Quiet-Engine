@@ -35,4 +35,20 @@ namespace Quiet::Navigation
         std::span<const Core::UUID> actorIDs,
         SceneNavigationGeometry& outGeometry,
         std::string& outError);
+
+    class BakedNavigationTile;
+
+    enum class SceneNavigationBakeStatus
+    {
+        NoBounds,
+        Failed,
+        Baked
+    };
+
+    // Only Baked replaces outTile. NoBounds is valid for a Scene without navigation.
+    [[nodiscard]] SceneNavigationBakeStatus BakeSceneNavigation(
+        const Scene::Scene& scene,
+        const Project::ProjectContext& project,
+        BakedNavigationTile& outTile,
+        std::string& outError);
 }

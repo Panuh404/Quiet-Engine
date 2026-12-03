@@ -75,57 +75,17 @@ namespace Quiet::Editor
 
         InvalidateNavigationBuild();
 
-        const Scene::Actor* volume = nullptr;
-        std::vector<Core::UUID> meshActors;
+        auto build = std::make_unique<NavigationBuild>();
+        std::string error;
+        const auto status = Navigation::BakeSceneNavigation(scene, project, build->Tile, error);
 
-        for (const Scene::Actor& actor : scene.GetActors())
-        {
-            if (actor.HasComponent<Scene::NavigationBoundsComponent>())
-            {
-                if (volume)
-                {
-                    QUIET_CORE_WARN("Build Navigation requires exactly one Navigation Bounds Volume.");
-                    return;
-                }
-                volume = &actor;
-                continue;
-            }
-
-            const auto* mesh = actor.TryGetComponent<Scene::StaticMeshComponent>();
-            if (!mesh || !mesh->Visible || !mesh->MeshResourceID.IsValid()) continue;
-
-            const auto* body = actor.TryGetComponent<Scene::RigidBodyComponent>();
-            if (body && body->MotionType != Scene::RigidBodyMotionType::Static) continue;
-
-            const auto* rotator = actor.TryGetComponent<Scene::RotatorComponent>();
-            if (rotator && rotator->RotationSpeedDegreesPerSecond != 0.0f) continue;
-
-            meshActors.push_back(actor.GetID());
-        }
-
-        if (!volume)
+        if (status == Navigation::SceneNavigationBakeStatus::NoBounds)
         {
             QUIET_CORE_WARN("Add a Navigation Bounds Volume before building navigation.");
             return;
         }
 
-        if (meshActors.empty())
-        {
-            QUIET_CORE_WARN("Build Navigation found no eligible Static Mesh Actors.");
-            return;
-        }
-
-        const glm::vec3 center = volume->GetComponent<Scene::TransformComponent>().WorldTransform.Position;
-        const glm::vec3 halfSize = volume->GetComponent<Scene::NavigationBoundsComponent>().Size * 0.5f;
-        const Math::AABB bounds{center - halfSize, center + halfSize};
-
-        auto build = std::make_unique<NavigationBuild>();
-        Navigation::SceneNavigationGeometry geometry;
-        std::string error;
-
-        if (!Navigation::CollectSceneNavigationGeometry(scene, project, meshActors, geometry, error) ||
-            !Navigation::BakeNavigationTile(geometry.Positions, geometry.Indices, bounds, build->Tile, error) ||
-            !Navigation::ExtractNavigationSurfaceTriangles(build->Tile, build->Preview, error))
+        if (status == Navigation::SceneNavigationBakeStatus::Failed || !Navigation::ExtractNavigationSurfaceTriangles(build->Tile, build->Preview, error))
         {
             QUIET_CORE_WARN("Build Navigation failed. {}", error);
             return;

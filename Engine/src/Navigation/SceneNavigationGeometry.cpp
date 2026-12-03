@@ -17,6 +17,9 @@
 #include "Quiet/Assets/MeshImporter.h"
 #include "Quiet/Project/AssetRegistry.h"
 #include "Quiet/Project/ProjectContext.h"
+#include "Quiet/Math/Geometry.h"
+
+#include "Navigation/NavigationBaker.h"
 #include "Renderer/Vulkan/Mesh/MeshPrimitives.h"
 #include "Scene/Components/StaticMeshComponent.h"
 #include "Scene/Components/TransformComponent.h"
@@ -173,5 +176,64 @@ namespace Quiet::Navigation
         outGeometry = std::move(result);
         outError.clear();
         return true;
+    }
+
+    SceneNavigationBakeStatus BakeSceneNavigation(
+        const Scene::Scene& scene,
+        const Project::ProjectContext& project,
+        BakedNavigationTile& outTile,
+        std::string& outError)
+    {
+        outError.clear();
+
+        const Scene::Actor* volume = nullptr;
+        std::vector<Core::UUID> meshActors;
+
+        for (const Scene::Actor& actor : scene.GetActors())
+        {
+            if (actor.HasComponent<Scene::NavigationBoundsComponent>())
+            {
+                if (volume)
+                {
+                    outError = "A Scene can contain only one Navigation Bounds Volume.";
+                    return SceneNavigationBakeStatus::Failed;
+                }
+                volume = &actor;
+                continue;
+            }
+
+            const auto* mesh = actor.TryGetComponent<Scene::StaticMeshComponent>();
+            if (!mesh || !mesh->Visible || !mesh->MeshResourceID.IsValid()) continue;
+
+            const auto* body = actor.TryGetComponent<Scene::RigidBodyComponent>();
+            if (body && body->MotionType != Scene::RigidBodyMotionType::Static) continue;
+
+            const auto* rotator = actor.TryGetComponent<Scene::RotatorComponent>();
+            if (rotator && rotator->RotationSpeedDegreesPerSecond != 0.0f) continue;
+
+            meshActors.push_back(actor.GetID());
+        }
+
+        if (!volume)
+            return SceneNavigationBakeStatus::NoBounds;
+
+        if (meshActors.empty())
+        {
+            outError = "No eligible Static Mesh Actors were found.";
+            return SceneNavigationBakeStatus::Failed;
+        }
+
+        const glm::vec3 center = volume->GetComponent<Scene::TransformComponent>().WorldTransform.Position;
+        const glm::vec3 halfSize = volume->GetComponent<Scene::NavigationBoundsComponent>().Size * 0.5f;
+        const Math::AABB bounds{center - halfSize, center + halfSize};
+
+        SceneNavigationGeometry geometry;
+        if (!CollectSceneNavigationGeometry(scene, project, meshActors, geometry, outError) ||
+            !BakeNavigationTile(geometry.Positions, geometry.Indices, bounds, outTile, outError))
+        {
+            return SceneNavigationBakeStatus::Failed;
+        }
+
+        return SceneNavigationBakeStatus::Baked;
     }
 }
